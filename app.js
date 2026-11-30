@@ -29,9 +29,8 @@ function update(showErrors = true, editingMonths = false) {
   const validRate = Number.isFinite(rateValue) && rateValue >= 0;
   const validMonths = Number.isSafeInteger(enteredMonths) && enteredMonths > 0;
   const validDate = transactionDate.validity.valid;
-  const transactionDay = validDate ? Number(transactionDate.value.slice(-2)) : 1;
   const effective = validMonths && validDate
-    ? calculateFinance.effectiveMonths(enteredMonths, transactionDay)
+    ? calculateFinance.effectiveMonths(enteredMonths, Number(transactionDate.value.slice(-2)))
     : NaN;
   if (!editingMonths) {
     months.value = Number.isNaN(effective) ? originalMonths : String(effective);
@@ -49,9 +48,7 @@ function update(showErrors = true, editingMonths = false) {
     duration.value = [years ? `${years} سنة` : '', remaining ? `${remaining} شهر` : ''].filter(Boolean).join(' و ');
   }
   presets.forEach(button => {
-    const presetMonths = Number(button.dataset.months);
-    button.textContent = calculateFinance.effectiveMonths(presetMonths, transactionDay);
-    button.setAttribute('aria-pressed', String(presetMonths === enteredMonths));
+    button.setAttribute('aria-pressed', String(Number(button.dataset.months) === enteredMonths));
   });
 
   const invalidFields = [

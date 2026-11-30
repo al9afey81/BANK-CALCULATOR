@@ -26,13 +26,14 @@ test('form updates financing and resets all fields and results', () => {
   const vm = require('node:vm');
   const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
   const elements = new Map();
-  for (const [tag, attribute, identifier] of html.matchAll(/<[^>]+\b(id|data-months)="([^"]+)"[^>]*>/g)) {
+  for (const [tag, attribute, identifier, textContent] of html.matchAll(/<[^>]+\b(id|data-months)="([^"]+)"[^>]*>([^<]*)/g)) {
     const id = attribute === 'id' ? identifier : `preset-${identifier}`;
     const value = tag.match(/\svalue="([^"]*)"/)?.[1] ?? '';
     elements.set(id, {
       id,
       value,
       defaultValue: value,
+      textContent,
       style: {},
       attributes: {},
       listeners: {},
@@ -45,6 +46,7 @@ test('form updates financing and resets all fields and results', () => {
   }
   const element = id => elements.get(id);
   const presets = [...elements.values()].filter(element => element.dataset.months);
+  const presetLabels = ['12', '24', '30', '36', '42', '48', '54', '60'];
   class FixedDate extends Date {
     constructor() { super(2026, 10, 30, 23, 45); }
   }
@@ -63,6 +65,9 @@ test('form updates financing and resets all fields and results', () => {
     target.listeners.change?.();
   };
   assert.equal(element('transaction-date').value, '2026-11-30');
+  element('preset-60').listeners.click();
+  assert.equal(element('preset-60').attributes['aria-pressed'], 'true');
+  assert.deepEqual(presets.map(button => button.textContent), presetLabels);
   assert.equal(element('effective-months').value, 59);
   assert.equal(element('months').value, '59');
   input('transaction-date', '2026-11-15');
@@ -84,8 +89,9 @@ test('form updates financing and resets all fields and results', () => {
       const effective = original - (day === 16 ? 1 : 0);
       assert.equal(element('months').value, String(effective));
       assert.equal(element('effective-months').value, effective);
-      assert.equal(preset.textContent, effective);
+      assert.deepEqual(presets.map(button => button.textContent), presetLabels);
       assert.equal(preset.attributes['aria-pressed'], 'true');
+      assert.equal(presets.filter(button => button.attributes['aria-pressed'] === 'true').length, 1);
       const result = calculate(10050, 6.5, effective);
       for (const id of ['payment', 'profit', 'total']) {
         assert.equal(element(id).value, format.format(result[id]));
@@ -99,7 +105,11 @@ test('form updates financing and resets all fields and results', () => {
   assert.equal(element('payment').value, '—');
   assert.equal(element('months').attributes['aria-invalid'], 'true');
   input('months', '42');
-  assert.equal(element('months').value, '41');
+  for (const [day, effective] of [[16, 41], [15, 42], [16, 41], [15, 42], [16, 41]]) {
+    input('transaction-date', `2026-11-${day}`);
+    assert.equal(element('months').value, String(effective));
+    assert.equal(element('effective-months').value, effective);
+  }
   input('rate', '8');
   input('transaction-date', '2026-11-20');
   assert.equal(element('effective-months').value, 41);
