@@ -11,11 +11,15 @@
 <main>
 <form id="finance-form" novalidate>
 <div class="field"><label for="amount">مبلغ التمويل</label><div class="input-wrap"><input id="amount" name="amount" type="text" inputmode="decimal" value="10000" autocomplete="off" aria-describedby="error"><span>د.ك</span></div></div>
+<div class="result-row merchant-loss"><label for="merchant-loss">خسارة التاجر</label><span><output id="merchant-loss" for="amount">—</output> د.ك</span></div>
 <div class="field"><label for="rate">نسبة الربح السنوية</label><div class="input-wrap"><input id="rate" name="rate" type="text" inputmode="decimal" value="6.5" autocomplete="off" aria-describedby="error"><span>%</span></div></div>
+<div class="field"><label for="transaction-date">تاريخ المعاملة</label><div class="input-wrap"><input id="transaction-date" name="transaction-date" type="date" required aria-describedby="error"></div></div>
 <div class="field"><label for="months">عدد الأشهر</label><div class="input-wrap"><input id="months" name="months" type="text" inputmode="numeric" value="60" autocomplete="off" aria-describedby="error"><span>شهر</span></div></div>
 <div class="presets" role="group" aria-label="اختيار مدة السداد بالأشهر"><button type="button" data-months="12" aria-pressed="false">12</button><button type="button" data-months="24" aria-pressed="false">24</button><button type="button" data-months="30" aria-pressed="false">30</button><button type="button" data-months="36" aria-pressed="false">36</button><button type="button" data-months="42" aria-pressed="false">42</button><button type="button" data-months="48" aria-pressed="false">48</button><button type="button" data-months="54" aria-pressed="false">54</button><button type="button" data-months="60" aria-pressed="false">60</button></div>
 <p class="duration">مدة السداد: <output id="duration">—</output></p>
+<div class="result-row"><label for="effective-months">عدد الأقساط الفعلي</label><output id="effective-months" for="months transaction-date">—</output></div>
 <p id="error" class="error" role="alert"></p>
+<div class="result-row principal"><label for="principal">أصل التمويل بعد إضافة خسارة التاجر</label><span><output id="principal" for="amount">—</output> د.ك</span></div>
 <section class="payment-card" aria-label="القسط الشهري"><h2>القسط الشهري</h2><output id="payment">—</output><span>دينار كويتي / شهر</span></section>
 <div class="totals"><section class="total-card"><h2>إجمالي مبلغ الدين</h2><output id="total">—</output><span>د.ك</span></section><section class="profit-card"><h2>إجمالي أرباح البنك</h2><output id="profit">—</output><span>د.ك</span></section></div>
 <div class="chart" role="img" aria-label="نسبة أصل التمويل إلى أرباح البنك"><div class="composition"><div id="principal-bar"></div></div><div class="legend"><span><i></i> أصل التمويل</span><span><i></i> أرباح البنك</span></div></div>

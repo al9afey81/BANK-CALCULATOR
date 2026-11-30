@@ -7,3 +7,115 @@ test('6.5% reducing balance agrees with iterative amortization',()=>{const x=cal
 test('one month and arbitrary integer month counts',()=>{close(calculate(1000,12,1).payment,1010);for(const n of [7,37,121,10001]){const x=calculate(7000,6.5,n);close(x.payment*n,x.total);}});
 test('very small rates remain stable',()=>close(calculate(10000,1e-12,60).payment,10000/60));
 test('reject invalid inputs',()=>{for(const args of [[0,6.5,60],[-1,6.5,60],[1000,-1,60],[1000,1,0],[1000,1,1.5],[NaN,1,60],[1000,Infinity,60],[1000,1,Number.MAX_SAFE_INTEGER+1]]) assert.throws(()=>calculate(...args),RangeError);});
+
+test('merchant loss changes at exactly 10,000 KWD', () => {
+  for (const [amount, loss] of [[5500, 55], [8000, 80], [9999, 99.99], [10000, 50], [15000, 50]]) {
+    assert.equal(calculate.merchantLoss(amount), loss);
+  }
+});
+
+test('effective term discounts one month after day 15', () => {
+  for (const [months, day, effective] of [[60, 1, 60], [60, 15, 60], [60, 16, 59], [42, 20, 41], [1, 31, 0]]) {
+    assert.equal(calculate.effectiveMonths(months, day), effective);
+  }
+  assert.throws(() => calculate(10050, 6.5, calculate.effectiveMonths(1, 16)), RangeError);
+});
+
+test('form updates financing and resets all fields and results', () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  const elements = new Map();
+  for (const [tag, attribute, identifier] of html.matchAll(/<[^>]+\b(id|data-months)="([^"]+)"[^>]*>/g)) {
+    const id = attribute === 'id' ? identifier : `preset-${identifier}`;
+    const value = tag.match(/\svalue="([^"]*)"/)?.[1] ?? '';
+    elements.set(id, {
+      id,
+      value,
+      defaultValue: value,
+      style: {},
+      attributes: {},
+      listeners: {},
+      dataset: {months: tag.match(/data-months="([^"]+)"/)?.[1]},
+      get validity() { return {valid: /^\d{4}-\d{2}-\d{2}$/.test(this.value)}; },
+      addEventListener(type, listener) { this.listeners[type] = listener; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      focus() { this.focused = true; },
+    });
+  }
+  const element = id => elements.get(id);
+  const presets = [...elements.values()].filter(element => element.dataset.months);
+  class FixedDate extends Date {
+    constructor() { super(2026, 10, 30, 23, 45); }
+  }
+  vm.runInNewContext(fs.readFileSync(require.resolve('../app.js'), 'utf8'), {
+    document: {getElementById: element, querySelectorAll: () => presets},
+    navigator: {},
+    Date: FixedDate,
+    calculateFinance: calculate,
+  });
+
+  const form = element('finance-form');
+  const input = (id, value) => {
+    const target = element(id);
+    target.value = value;
+    form.listeners.input({target});
+    target.listeners.change?.();
+  };
+  assert.equal(element('transaction-date').value, '2026-11-30');
+  assert.equal(element('effective-months').value, 59);
+  assert.equal(element('months').value, '59');
+  input('transaction-date', '2026-11-15');
+  assert.equal(element('effective-months').value, 60);
+  input('amount', '٩٩٩٩');
+  assert.equal(element('merchant-loss').value, '99.990');
+  input('amount', '10000');
+  assert.equal(element('merchant-loss').value, '50.000');
+  assert.equal(element('principal').value, '10,050.000');
+  input('transaction-date', '2026-11-16');
+  assert.equal(element('effective-months').value, 59);
+
+  const format = new Intl.NumberFormat('en-US', {minimumFractionDigits: 3, maximumFractionDigits: 3});
+  for (const preset of presets) {
+    preset.listeners.click();
+    const original = Number(preset.dataset.months);
+    for (const day of [15, 16, 15, 16, 15, 16]) {
+      input('transaction-date', `2026-11-${day}`);
+      const effective = original - (day === 16 ? 1 : 0);
+      assert.equal(element('months').value, String(effective));
+      assert.equal(element('effective-months').value, effective);
+      assert.equal(preset.textContent, effective);
+      assert.equal(preset.attributes['aria-pressed'], 'true');
+      const result = calculate(10050, 6.5, effective);
+      for (const id of ['payment', 'profit', 'total']) {
+        assert.equal(element(id).value, format.format(result[id]));
+      }
+    }
+  }
+
+  input('months', '1');
+  assert.equal(element('months').value, '0');
+  assert.equal(element('effective-months').value, '—');
+  assert.equal(element('payment').value, '—');
+  assert.equal(element('months').attributes['aria-invalid'], 'true');
+  input('months', '42');
+  assert.equal(element('months').value, '41');
+  input('rate', '8');
+  input('transaction-date', '2026-11-20');
+  assert.equal(element('effective-months').value, 41);
+  assert.equal(element('payment').value, format.format(calculate(10050, 8, 41).payment));
+
+  assert.match(html, /<button[^>]+type="reset">حسبة جديدة<\/button>/);
+  let resetIntercepted = false;
+  form.listeners.reset({preventDefault() { resetIntercepted = true; }});
+  assert.equal(resetIntercepted, true);
+  assert.equal(element('amount').value, '');
+  assert.equal(element('amount').focused, true);
+  assert.equal(element('months').value, '');
+  assert.equal(element('rate').value, '6.5');
+  assert.equal(element('transaction-date').value, '2026-11-30');
+  assert.equal(element('error').textContent, '');
+  for (const id of ['merchant-loss', 'principal', 'effective-months', 'payment', 'profit', 'total', 'duration']) {
+    assert.equal(element(id).value, '—');
+  }
+});

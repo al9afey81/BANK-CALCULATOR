@@ -10,6 +10,15 @@
     if (![payment, total, profit].every(Number.isFinite)) throw new RangeError('Result outside supported numeric range');
     return {payment, total, profit};
   }
+  function merchantLoss(amount) {
+    return amount < 10000 ? amount / 100 : 50;
+  }
+
+  function effectiveMonths(months, transactionDay) {
+    return months - (transactionDay > 15 ? 1 : 0);
+  }
+
+  Object.assign(calculate, {merchantLoss, effectiveMonths});
   if (typeof module !== 'undefined' && module.exports) module.exports = calculate;
   else root.calculateFinance = calculate;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,42 +1,112 @@
 'use strict';
 const form = document.getElementById('finance-form');
-const fields = ['amount', 'rate', 'months'].map(id => document.getElementById(id));
+const [amount, rate, months, transactionDate] = ['amount', 'rate', 'months', 'transaction-date'].map(id => document.getElementById(id));
+const [lossOutput, principalOutput, installmentsOutput, duration] = ['merchant-loss', 'principal', 'effective-months', 'duration'].map(id => document.getElementById(id));
 const outputs = ['payment', 'profit', 'total'].map(id => document.getElementById(id));
+const principalBar = document.getElementById('principal-bar');
 const error = document.getElementById('error');
-const format = new Intl.NumberFormat('en-US', {minimumFractionDigits:3, maximumFractionDigits:3});
+const presets = document.querySelectorAll('[data-months]');
+const format = new Intl.NumberFormat('en-US', {minimumFractionDigits: 3, maximumFractionDigits: 3});
+let originalMonths = months.value;
+
+function localToday() {
+  const date = new Date();
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(part => String(part).padStart(2, '0')).join('-');
+}
+
 function parse(value) {
-  const normalized = value.trim().replace(/[٠-٩]/g, c => c.charCodeAt(0)-1632).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776).replace(/٫/g,'.');
+  const normalized = value.trim().replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632)
+    .replace(/[۰-۹]/g, c => c.charCodeAt(0) - 1776).replace(/٫/g, '.');
   return /^\d+(?:\.\d+)?$/.test(normalized) ? Number(normalized) : NaN;
 }
-function update() {
-  const values = fields.map(field => parse(field.value));
-  const monthCount = values[2];
-  const duration = document.getElementById('duration');
-  if (Number.isSafeInteger(monthCount) && monthCount > 0) {
-    const years = Math.floor(monthCount / 12), remaining = monthCount % 12;
+
+function update(showErrors = true, editingMonths = false) {
+  const amountValue = parse(amount.value);
+  const rateValue = parse(rate.value);
+  const enteredMonths = parse(originalMonths);
+  const validAmount = Number.isFinite(amountValue) && amountValue > 0;
+  const validRate = Number.isFinite(rateValue) && rateValue >= 0;
+  const validMonths = Number.isSafeInteger(enteredMonths) && enteredMonths > 0;
+  const validDate = transactionDate.validity.valid;
+  const transactionDay = validDate ? Number(transactionDate.value.slice(-2)) : 1;
+  const effective = validMonths && validDate
+    ? calculateFinance.effectiveMonths(enteredMonths, transactionDay)
+    : NaN;
+  if (!editingMonths) {
+    months.value = Number.isNaN(effective) ? originalMonths : String(effective);
+  }
+  const loss = validAmount ? calculateFinance.merchantLoss(amountValue) : NaN;
+  const principal = amountValue + loss;
+
+  lossOutput.value = validAmount ? format.format(loss) : '—';
+  principalOutput.value = validAmount ? format.format(principal) : '—';
+  installmentsOutput.value = effective > 0 ? effective : '—';
+  duration.value = '—';
+  if (effective > 0) {
+    const years = Math.floor(effective / 12);
+    const remaining = effective % 12;
     duration.value = [years ? `${years} سنة` : '', remaining ? `${remaining} شهر` : ''].filter(Boolean).join(' و ');
-  } else duration.value = '—';
-  document.querySelectorAll('[data-months]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.months) === monthCount)));
-  const valid = [Number.isFinite(values[0]) && values[0]>0, Number.isFinite(values[1]) && values[1]>=0, Number.isSafeInteger(values[2]) && values[2]>0];
-  fields.forEach((field,i)=>field.setAttribute('aria-invalid', String(!valid[i])));
+  }
+  presets.forEach(button => {
+    const presetMonths = Number(button.dataset.months);
+    button.textContent = calculateFinance.effectiveMonths(presetMonths, transactionDay);
+    button.setAttribute('aria-pressed', String(presetMonths === enteredMonths));
+  });
+
+  const invalidFields = [
+    [amount, !validAmount, 'أدخل مبلغ تمويل موجباً.'],
+    [rate, !validRate, 'أدخل نسبة سنوية تساوي صفراً أو أكثر.'],
+    [transactionDate, !validDate, 'أدخل تاريخ معاملة صالحاً.'],
+    [months, !validMonths || effective === 0, validMonths
+      ? 'بعد خصم شهر، يجب أن تبقى مدة السداد شهراً واحداً على الأقل.'
+      : 'أدخل مدة بالأشهر بقيمة صحيحة موجبة.'],
+  ];
+  const firstError = invalidFields.find(([, invalid]) => invalid);
+  invalidFields.forEach(([field, invalid]) => {
+    field.setAttribute('aria-invalid', String(showErrors && invalid));
+  });
+  outputs.forEach(output => { output.value = '—'; });
+  principalBar.style.width = '0%';
+  error.textContent = '';
+  if (firstError) {
+    if (showErrors) error.textContent = firstError[2];
+    return;
+  }
+
   try {
-    if (valid.includes(false)) throw new RangeError();
-    const result = calculateFinance(...values);
-    outputs.forEach(output => output.value = format.format(result[output.id]));
-    document.getElementById('principal-bar').style.width = `${values[0]/result.total*100}%`;
-    error.textContent = '';
+    const result = calculateFinance(principal, rateValue, effective);
+    outputs.forEach(output => { output.value = format.format(result[output.id]); });
+    principalBar.style.width = `${principal / result.total * 100}%`;
   } catch {
-    outputs.forEach(output => output.value = '—');
-    document.getElementById('principal-bar').style.width = '0%';
-    error.textContent = !valid[0] ? 'أدخل مبلغ تمويل موجباً.' : !valid[1] ? 'أدخل نسبة سنوية تساوي صفراً أو أكثر.' : !valid[2] ? 'أدخل مدة بالأشهر: عدد صحيح موجب.' : 'القيم أكبر من نطاق الحساب. يرجى تقليلها.';
+    error.textContent = 'القيم أكبر من نطاق الحساب. يرجى تقليلها.';
   }
 }
-document.querySelectorAll('[data-months]').forEach(button => button.addEventListener('click', () => {
-  fields[2].value = button.dataset.months;
+
+presets.forEach(button => button.addEventListener('click', () => {
+  originalMonths = button.dataset.months;
   update();
 }));
-form.addEventListener('input',update);
-form.addEventListener('submit',event=>event.preventDefault());
-form.addEventListener('reset',()=>{setTimeout(()=>{fields[0].value='';fields[1].value='6.5';fields[2].value='';update();error.textContent='';fields.forEach(field=>field.setAttribute('aria-invalid','false'));fields[0].focus();},0);});
+form.addEventListener('input', event => {
+  const editingMonths = event.target === months;
+  if (editingMonths) originalMonths = months.value;
+  update(true, editingMonths);
+});
+months.addEventListener('change', () => update());
+transactionDate.addEventListener('change', () => update());
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  update();
+});
+form.addEventListener('reset', event => {
+  event.preventDefault();
+  amount.value = '';
+  originalMonths = '';
+  rate.value = rate.defaultValue;
+  transactionDate.value = localToday();
+  update(false);
+  amount.focus();
+});
+transactionDate.value = localToday();
 update();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
